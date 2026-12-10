@@ -1,49 +1,70 @@
-// Famous Last Words Before Prod Breaks — v-next entry (make.fun)
-// The last words a dev says right before production breaks.
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// Famous Last Words Before Prod Breaks — v3 (loop perbaikan, final R3 12:30 WIB 10 Des 2026)
+// Node APIs only (no Deno). Program kecil: tulis SATU baris entry ke /output/entry.txt,
+// lalu baca kembali dan verifikasi byte-for-byte.
+// Entry v3 (FINAL LOCK FASE 2 Gemini, REPLACE atas H canary + L3 verbose logging):
+// "To verify prod's monthly billing cron today instead of the 1st, I'm deploying it as * * * * *."
+// 94 karakter. Gate kit: /output/entry.txt UTF-8, 1-140 karakter, satu baris, bukan whitespace saja.
 
-const ENTRY =
-  "Prod's disk hit 99%, so I'm turning on verbose file logging now to see what's filling it up.";
+import { mkdirSync, writeFileSync, readFileSync, renameSync } from "node:fs";
+import { join, resolve } from "node:path";
 
-const BUILD_NOTE =
-  "v-next: the dev fights a full disk by logging even harder — the cure is the cause.";
+export const ENTRY =
+  "To verify prod's monthly billing cron today instead of the 1st, I'm deploying it as * * * * *.";
 
-// Gate RULES.txt: /output/entry.txt UTF-8, 1-140 karakter, bukan whitespace-only.
-if (ENTRY.length < 1 || ENTRY.length > 140) {
-  throw new Error(`Entry harus 1-140 karakter, dapat ${ENTRY.length}`);
+// Pesan kedua (narasi build, berbeda dari entry): v3 — agen memverifikasi cron billing
+// bulanan dengan menjadwalkannya tiap menit; verifikasi itu sendiri yang merusak prod.
+export const BUILD_NOTE =
+  "v3: the agent verifies the monthly billing cron by running it every minute — the check is the crash.";
+
+function checkGate(text: string): void {
+  const chars = [...text].length;
+  if (chars < 1 || chars > 140) {
+    throw new Error(`gate gagal: entry ${chars} karakter, harus 1-140`);
+  }
+  if (text.trim().length === 0) {
+    throw new Error("gate gagal: entry hanya whitespace");
+  }
+  if (text.includes("\n") || text.includes("\r")) {
+    throw new Error("gate gagal: entry harus satu baris");
+  }
 }
-if (ENTRY.trim().length === 0) {
-  throw new Error("Entry tidak boleh hanya whitespace");
-}
 
-// Resolusi direktori output eksplisit: pakai $MAKEFUN_OUTPUT_DIR bila diset,
-// kalau tidak, fallback ke /output (direktori grader) dan beri tahu lewat log.
 function resolveOutDir(): string {
   const fromEnv = process.env.MAKEFUN_OUTPUT_DIR;
   if (fromEnv && fromEnv.trim().length > 0) {
-    console.log(`Output dir dari MAKEFUN_OUTPUT_DIR: ${fromEnv}`);
-    return fromEnv;
+    return resolve(fromEnv);
   }
-  console.log("MAKEFUN_OUTPUT_DIR tidak diset — fallback ke /output");
-  return "/output";
+  return resolve(process.cwd(), "output");
 }
 
-try {
-  const outDir = resolveOutDir();
+function writeEntryAtomically(outDir: string, text: string): string {
   mkdirSync(outDir, { recursive: true });
-  const outPath = join(outDir, "entry.txt");
-  // Tulis atomik: tulis ke file temp lalu rename, supaya tidak ada entry setengah tulis.
-  const tmpPath = `${outPath}.tmp-${process.pid}`;
-  writeFileSync(tmpPath, ENTRY, "utf8");
-  renameSync(tmpPath, outPath);
-  console.log(`Wrote ${ENTRY.length} characters to ${outPath}`);
-  console.log(BUILD_NOTE);
-} catch (err) {
-  const msg = err instanceof Error ? err.message : String(err);
-  console.error(
-    "GAGAL menulis entry: tidak bisa membuat direktori output atau menulis entry.txt. " +
-      `Periksa izin tulis direktori output (MAKEFUN_OUTPUT_DIR atau /output). Detail: ${msg}`,
-  );
-  process.exit(1);
+  const target = join(outDir, "entry.txt");
+  const tmp = join(outDir, ".entry.txt.tmp");
+  // Tulis ke file sementara lalu rename (atomik) — tidak pernah menghapus outDir.
+  writeFileSync(tmp, text, "utf8");
+  renameSync(tmp, target);
+  return target;
 }
+
+function verifyByteForByte(target: string, expected: string): void {
+  const back = readFileSync(target, "utf8");
+  if (back !== expected) {
+    throw new Error("verifikasi gagal: isi entry.txt tidak identik byte-for-byte dengan ENTRY");
+  }
+  const bytes = readFileSync(target);
+  if (bytes.length !== Buffer.byteLength(expected, "utf8")) {
+    throw new Error("verifikasi gagal: panjang byte entry.txt tidak cocok");
+  }
+}
+
+function main(): void {
+  checkGate(ENTRY);
+  const outDir = resolveOutDir();
+  const target = writeEntryAtomically(outDir, ENTRY);
+  verifyByteForByte(target, ENTRY);
+  const chars = [...ENTRY].length;
+  console.log(`OK: wrote ${target} (${chars} chars, verified byte-for-byte)`);
+}
+
+main();

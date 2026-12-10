@@ -1,0 +1,1 @@
+{"description":"Famous Last Words Before Prod Breaks — v3 entry (monthly billing cron * * * * *)","license":"MIT","main":"main.ts","name":"famous-last-words-v3","scripts":{"start":"node main.ts"},"type":"module","version":"3.0.0"}
